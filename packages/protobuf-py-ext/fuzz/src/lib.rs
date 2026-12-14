@@ -608,7 +608,26 @@ fn check_json(message: &Bound<'_, PyAny>, options: JsonOptions) {
     // field set to a number other than zero, which serializes as null.
     let json = json_round_trip(&class, &native, options);
     let twice = json_round_trip(&class, &json, options);
-    assert_eq!(twice, json, "JSON round trip of {class}");
+    // Map entries, such as a Struct's fields, may change order in an Any,
+    // which holds its message as binary, where map entries are written last
+    // to first. Maps are unordered, so compare the JSON values.
+    if twice != json {
+        assert!(
+            same_json_value(py, &twice, &json),
+            "JSON round trip of {class}\n  left: {twice}\n right: {json}"
+        );
+    }
+}
+
+/// Whether `left` and `right` are the same JSON value, ignoring the order of
+/// object keys.
+fn same_json_value(py: Python<'_>, left: &str, right: &str) -> bool {
+    let loads = |text: &str| {
+        py.import("json")
+            .and_then(|json| json.call_method1("loads", (text,)))
+            .expect("serialized JSON is valid")
+    };
+    loads(left).eq(loads(right)).expect("JSON values compare")
 }
 
 /// Serializes the message that `json` parses to as `class` again, checking
